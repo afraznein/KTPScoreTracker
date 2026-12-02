@@ -117,8 +117,11 @@ out to the scratch dir over running tools "in place".
    (outputs `compiled/`, bakes git SHA + UTC build time into `build_info.inc`
    for the `amx_ktp_versions` rcon, auto-stages to the KTP DoD Server test tree).
 3. **Review**: `ktp-code-review` agent before any fleet stage.
-4. **Fleet stage**: deploy as `.new` via paramiko (see root CLAUDE.md § SSH);
-   verify staged md5 on all 24 active instances.
+4. **Fleet stage**: `KTPInfrastructure/scripts/stage-wave.py`, run through
+   `run-fleet-script.py` from a detached worktree at `origin/main`, with
+   `--pull-live <dir>` (the fleet keeps no rollback copy) and an
+   `--expect <basename>=<md5>` pin per artifact. It stages `.new` for the
+   03:00 ET swap and verifies the staged md5 on every target instance.
 5. **Post-activation verify** (after the nightly): 24/24 on the new md5, no
    leftover `.new`, and check `/tmp` for cores — `find /tmp -maxdepth 1 -name
    'core.*' -mtime -1` on every host. A game-tree core search proves nothing
