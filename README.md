@@ -1,4 +1,4 @@
-# KTP Score Tracker v1.1.5
+# KTP Score Tracker v1.1.6
 
 Verbose capture scoring plugin for KTP Day of Defeat servers. Outputs real-time capture notifications to chat and logs detailed HLStatsX-compatible entries to the server log.
 
@@ -37,7 +37,8 @@ skipped when the relevant cvar is `<= 0`.
 ## Requirements
 
 - **DODX module with CP tracking** (controlpoints_init, dod_control_point_captured, dod_score_event forwards)
-- **KTPMatchHandler v0.10.39+** (for ktp_match_start/ktp_match_end forwards) — 0.10.39 is the real floor, not 0.10.1: that release added the 4th `half` parameter to `ktp_match_start` and made it fire on every half. Against 0.10.1–0.10.38 this plugin mis-binds the forward.
+- **KTPMatchHandler v0.10.39+** (for ktp_match_start/ktp_match_end forwards) — 0.10.39 is the real floor, not 0.10.1: that release added the 4th `half` parameter to `ktp_match_start` and made it fire on every half. Against 0.10.1–0.10.38 this plugin mis-binds the forward. `ktp_match_aborted` (1.1.6+) needs **0.10.188+**; on an older handler it never fires, and an aborted match stays armed until the next map as before.
+- **`ktp_matchhandler.inc` at build time** — the forward signatures. `compile.sh` takes it from a sibling `KTPMatchHandler` checkout (or `KTPMATCHHANDLER_ROOT`) and otherwise uses the vendored `include/ktp_matchhandler.inc`, which is what CI builds with. Refresh the vendored copy when KTPMatchHandler changes a forward; `compile.sh` warns when they differ.
 - **`ktp_version_reporter` shared include** (KTPAMXX) — enrolls the plugin in the fleet-wide `amx_ktp_versions` rcon (ADMIN_RCON); also a hard build dependency
 
 ## Installation
@@ -88,7 +89,18 @@ With no captures on record the summary collapses to a single line:
 
 `KTP_CP_CAPTURED` and `ktp_cap_score` are emitted **only while a match is live**.
 Warmup captures — including the pre-`.ready` half-2 window, where the matchid is
-deliberately still populated — produce chat output but no log entry.
+deliberately still populated — produce chat output but no log entry. An aborted
+match (`.forcereset`, a second-half `.cancel`, an abandoned half) disarms the plugin
+through `ktp_match_aborted` (1.1.6+): the matchid and per-player stats are cleared and
+no summary is printed.
+
+**Known limit — the CP on a score event is resolved by DODX, not here.** When a
+player's ObjScore arrives before its SetObj, DODX resolves the score's `cp_index` at
+send time (about 0.25 s later) to the most recently flipped CP. Two flags taken by the
+same side inside that window give both sets of cappers the second flag's name in chat
+and in `ktp_cap_score`. Per-player capture counts and points are unaffected. The CP
+field is only exact once DODX records the pending CP per player when SetObj arrives;
+that is a KTPAMXX change, not one in this repo.
 
 **CP ownership change:**
 ```
@@ -124,6 +136,6 @@ These two are the audit trail for any score the plugin changed.
 
 ## Version
 
-Current: v1.1.5
+Current: v1.1.6
 
 See [CHANGELOG.md](CHANGELOG.md) for full version history.

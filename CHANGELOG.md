@@ -2,6 +2,30 @@
 
 All notable changes to KTPScoreTracker will be documented in this file.
 
+## [1.1.6] - 2026-12-02
+
+### Fixed
+
+- **An aborted match left the plugin armed.** KTPMatchHandler 0.10.188 added
+  `ktp_match_aborted` for a second-half `.cancel`, a `.forcereset` and an abandoned half,
+  none of which fires `ktp_match_end`. `g_matchActive` stayed set until the next map, so
+  every later capture on that map was counted into match stats and logged under the
+  aborted matchid. The new handler clears `g_matchActive`, flushes the pending capture
+  batch, clears the matchid and resets per-player stats. It prints no summary.
+
+### Changed
+
+- **The plugin includes `ktp_matchhandler.inc`**, so its forward handlers are checked
+  against KTPMatchHandler's signatures at compile time instead of mis-binding at runtime.
+  The local `MatchType` enum stays as the tag the header expects. `compile.sh` prefers a
+  sibling `KTPMatchHandler` checkout (or `KTPMATCHHANDLER_ROOT`) and falls back to the
+  vendored `include/ktp_matchhandler.inc`, warning when the two differ.
+
+### Documentation
+
+- README states that a score event's CP is resolved by DODX and can take the most
+  recently flipped CP when two flags fall within about 0.25 s.
+
 ## [1.1.5] - 2026-08-09
 
 ### Fixed
