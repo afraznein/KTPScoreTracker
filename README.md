@@ -131,8 +131,8 @@ These two are the audit trail for any score the plugin changed.
 
 ## Related Projects
 
-- [KTPMatchHandler](../KTPMatchHandler) - Match workflow (provides match start/end forwards)
-- [KTPAMXX](../KTPAMXX) - Scripting platform with DODX module (provides CP forwards)
+- [KTPMatchHandler](https://github.com/afraznein/KTPMatchHandler) - Match workflow (provides match start/end forwards)
+- [KTPAMXX](https://github.com/afraznein/KTPAMXX) - Scripting platform with DODX module (provides CP forwards)
 
 ## Version
 

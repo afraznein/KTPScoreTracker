@@ -2,49 +2,6 @@
 
 All notable changes to KTPScoreTracker will be documented in this file.
 
-## [1.1.6] - 2026-12-02
-
-### Fixed
-
-- **An aborted match left the plugin armed.** KTPMatchHandler 0.10.188 added
-  `ktp_match_aborted` for a second-half `.cancel`, a `.forcereset` and an abandoned half,
-  none of which fires `ktp_match_end`. `g_matchActive` stayed set until the next map, so
-  every later capture on that map was counted into match stats and logged under the
-  aborted matchid. The new handler clears `g_matchActive`, flushes the pending capture
-  batch, clears the matchid and resets per-player stats. It prints no summary.
-
-### Changed
-
-- **The plugin includes `ktp_matchhandler.inc`**, so its forward handlers are checked
-  against KTPMatchHandler's signatures at compile time instead of mis-binding at runtime.
-  The local `MatchType` enum stays as the tag the header expects. `compile.sh` prefers a
-  sibling `KTPMatchHandler` checkout (or `KTPMATCHHANDLER_ROOT`) and falls back to the
-  vendored `include/ktp_matchhandler.inc`, warning when the two differ.
-
-### Documentation
-
-- README states that a score event's CP is resolved by DODX and can take the most
-  recently flipped CP when two flags fall within about 0.25 s.
-
-## [1.1.5] - 2026-08-09
-
-### Fixed
-
-- **ST-05 — a comment claimed a live branch was dead.** It said dodx *raises a native error* on
-  failure, so the checked branch "only becomes live once dodx_set_team_score honors its
-  return-0 contract". That contract shipped in **KTPAMXX 2.7.22** and has been fleet-live since
-  07-11, so the branch has been the live failure path for weeks. ⚠️ The stale phrase spans a line
-  break, so a single-line grep for it returns a false zero — it has to be read, not grepped.
-
-### Changed
-
-- **ST-04 — retired the local `TEAM_ALLIES`/`TEAM_AXIS` defines.** `dodconst.inc` already defines
-  `ALLIES`/`AXIS` with the same values, and `flush_capture` was already using those, so the file
-  carried two symbol sets for one value — which is how they silently desync. Values identical, so
-  compiled logic is unchanged.
-- **ST-03 — deduped the capout-bonus lookup** into `get_capout_bonus()`. The two call sites were
-  byte-identical; a future edit to one cvar name would have desynced them.
-
 ## [Unreleased]
 
 ### Documentation
@@ -103,6 +60,49 @@ takes the 4-arg signature with `half`, which landed in **0.10.39**. On
 **Repo skill:** the constants rule forbade a local `TEAM_ALLIES`/`TEAM_AXIS`
 duplicate that the shipped source contains, so it read as violated on first
 inspection. Restated as legacy — prefer `ALLIES`/`AXIS`, don't add call sites.
+
+## [1.1.6] - 2026-12-02
+
+### Fixed
+
+- **An aborted match left the plugin armed.** KTPMatchHandler 0.10.188 added
+  `ktp_match_aborted` for a second-half `.cancel`, a `.forcereset` and an abandoned half,
+  none of which fires `ktp_match_end`. `g_matchActive` stayed set until the next map, so
+  every later capture on that map was counted into match stats and logged under the
+  aborted matchid. The new handler clears `g_matchActive`, flushes the pending capture
+  batch, clears the matchid and resets per-player stats. It prints no summary.
+
+### Changed
+
+- **The plugin includes `ktp_matchhandler.inc`**, so its forward handlers are checked
+  against KTPMatchHandler's signatures at compile time instead of mis-binding at runtime.
+  The local `MatchType` enum stays as the tag the header expects. `compile.sh` prefers a
+  sibling `KTPMatchHandler` checkout (or `KTPMATCHHANDLER_ROOT`) and falls back to the
+  vendored `include/ktp_matchhandler.inc`, warning when the two differ.
+
+### Documentation
+
+- README states that a score event's CP is resolved by DODX and can take the most
+  recently flipped CP when two flags fall within about 0.25 s.
+
+## [1.1.5] - 2026-08-09
+
+### Fixed
+
+- **ST-05 — a comment claimed a live branch was dead.** It said dodx *raises a native error* on
+  failure, so the checked branch "only becomes live once dodx_set_team_score honors its
+  return-0 contract". That contract shipped in **KTPAMXX 2.7.22** and has been fleet-live since
+  07-11, so the branch has been the live failure path for weeks. ⚠️ The stale phrase spans a line
+  break, so a single-line grep for it returns a false zero — it has to be read, not grepped.
+
+### Changed
+
+- **ST-04 — retired the local `TEAM_ALLIES`/`TEAM_AXIS` defines.** `dodconst.inc` already defines
+  `ALLIES`/`AXIS` with the same values, and `flush_capture` was already using those, so the file
+  carried two symbol sets for one value — which is how they silently desync. Values identical, so
+  compiled logic is unchanged.
+- **ST-03 — deduped the capout-bonus lookup** into `get_capout_bonus()`. The two call sites were
+  byte-identical; a future edit to one cvar name would have desynced them.
 
 ## [1.1.4] - 2026-07-18
 

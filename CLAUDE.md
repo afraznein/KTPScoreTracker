@@ -14,12 +14,13 @@ wsl bash -c "cd '/mnt/n/Nein_/KTP Git Projects/KTPScoreTracker' && bash compile.
 This will:
 1. Compile `KTPScoreTracker.sma` using KTPAMXX compiler
 2. Output to `compiled/KTPScoreTracker.amxx`
-3. Auto-stage to `N:\Nein_\KTP Git Projects\KTP DoD Server\serverfiles\dod\addons\ktpamx\plugins\`
+3. Auto-stage to `N:\Nein_\KTP Git Projects\KTP DoD Server\serverfiles\dod\addons\ktpamx\plugins\` (set `KTP_NO_STAGE=1` to skip)
 
 ## Project Structure
 - `KTPScoreTracker.sma` - Main plugin source
 - `compile.sh` - WSL compile script (also generates `build_info.inc` with git SHA + UTC build time)
-- `compiled/` - Compiled .amxx output
+- `compiled/` - Compiled .amxx output (gitignored)
+- `include/ktp_matchhandler.inc` - Vendored forward signatures; `compile.sh` prefers a sibling `KTPMatchHandler` checkout (or `KTPMATCHHANDLER_ROOT`) and warns when the two differ
 - `CHANGELOG.md` - Version history
 - `README.md` - Documentation
 - `.github/workflows/smoke.yml` - Tier 1 build-time smoke (calls KTPInfrastructure's reusable workflow)
@@ -29,7 +30,7 @@ Verbose capture-scoring plugin for KTP Day of Defeat servers. Outputs real-time 
 
 ## Dependencies
 - **DODX module with CP tracking** — `controlpoints_init`, `dod_control_point_captured`, `dod_score_event` forwards
-- **KTPMatchHandler v0.10.39+** — `ktp_match_start` / `ktp_match_end` forwards drive the per-match stat reset + summary. 0.10.39 is the floor: it added the 4th `half` param and made the start forward fire on every half.
+- **KTPMatchHandler v0.10.39+** — `ktp_match_start` / `ktp_match_end` forwards drive the per-match stat reset + summary. 0.10.39 is the floor: it added the 4th `half` param and made the start forward fire on every half. `ktp_match_aborted` needs 0.10.188+; on an older handler it never fires.
 - **`ktp_version_reporter` shared include** (KTPAMXX) — registers with fleet-wide `amx_ktp_versions` rcon command
 
 ## Enabling it is a two-repo change
@@ -43,11 +44,7 @@ summary.
 ⚠️ A deployed md5 proves the file is on disk, not that the plugin runs. Check `plugins.ini`.
 
 ## Server Deployment
-Deploy compiled plugin to production servers using Python/Paramiko (preferred over shell SSH).
-
-**Remote Path:** `~/dod-{port}/serverfiles/dod/addons/ktpamx/plugins/KTPScoreTracker.amxx`
-
-See `N:\Nein_\KTP Git Projects\CLAUDE.md` for full paramiko SSH documentation, server credentials, and working deployment scripts. Stage the new artifact as `KTPScoreTracker.amxx.new`; it swaps in at the 03:00 ET nightly restart, which is the only activation path — extension mode never reloads plugins on a map change (see project-root CLAUDE.md "Scheduled restarts" and this repo's plugin-dev skill).
+Stage the new artifact as `KTPScoreTracker.amxx.new` in each instance's plugins dir (`~/dod-{port}/serverfiles/dod/addons/ktpamx/plugins/`) with `KTPInfrastructure/scripts/stage-wave.py`, never by writing the `.amxx` directly; it swaps in at the 03:00 ET nightly restart, which is the only activation path — extension mode never reloads plugins on a map change (see project-root CLAUDE.md "Scheduled restarts" and this repo's plugin-dev skill).
 
 ## Related Projects
 - `N:\Nein_\KTP Git Projects\KTPMatchHandler` - Source of `ktp_match_start` / `ktp_match_end` forwards
@@ -61,5 +58,5 @@ See `N:\Nein_\KTP Git Projects\CLAUDE.md` for full paramiko SSH documentation, s
 2. `CHANGELOG.md` - Add new version section
 3. `README.md` - TWO sites: the title header (line 1) and `Current: vX.Y.Z`
    further down. Grep the old version to catch both:
-   `grep -n '1\.1\.5' README.md KTPScoreTracker.sma`
+   `grep -n '<old version>' README.md KTPScoreTracker.sma`
 4. `N:\Nein_\KTP Git Projects\TODO.md` - Update completed/pending items
