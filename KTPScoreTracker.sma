@@ -1,9 +1,9 @@
-/* KTP Score Tracker v1.1.5
+/* KTP Score Tracker v1.1.6
  * Verbose capture scoring with chat output and HLStatsX-compatible logging
  *
  * AUTHOR: Nein_
- * VERSION: 1.1.5
- * DATE: 2026-07-18
+ * VERSION: 1.1.6
+ * DATE: 2026-12-02
  *
  * DESCRIPTION:
  * Consumes DODX control point forwards to provide real-time capture
@@ -19,9 +19,19 @@
  * - DODX module with CP tracking (controlpoints_init, dod_control_point_captured,
  *   dod_score_event forwards)
  * - KTPMatchHandler v0.10.39+ (ktp_match_start/ktp_match_end forwards; 0.10.39
- *   added the 4th `half` param and made the start forward fire on every half)
+ *   added the 4th `half` param and made the start forward fire on every half).
+ *   ktp_match_aborted needs 0.10.188+; on an older handler it never fires.
+ * - ktp_matchhandler.inc at build time (forward signatures; see compile.sh)
  *
  * CHANGELOG:
+ *   v1.1.6 (2026-12-02):
+ *     * FIXED: an aborted match (.forcereset, second-half .cancel, abandoned)
+ *       left g_matchActive set until the next map, so later warmup or pub caps
+ *       were logged and counted under the aborted matchid. ktp_match_aborted now
+ *       disarms, flushes the pending batch, clears the matchid and resets stats,
+ *       with no summary.
+ *     * CHANGED: includes ktp_matchhandler.inc, so the forward handlers are
+ *       checked against KTPMatchHandler's signatures at compile time.
  *   v1.1.5 (2026-08-09):
  *     * CHANGED: team symbols now come from dodconst.inc (ALLIES/AXIS) rather
  *       than local TEAM_ALLIES/TEAM_AXIS defines shadowing them
@@ -79,7 +89,7 @@
 #include <ktp_version_reporter>
 
 #define PLUGIN_NAME    "KTP Score Tracker"
-#define PLUGIN_VERSION "1.1.5"
+#define PLUGIN_VERSION "1.1.6"
 #define PLUGIN_AUTHOR  "Nein_"
 
 #define MAX_CPS      12
@@ -91,7 +101,7 @@
 // ALLIES/AXIS come from dodconst.inc via <dodx>. Local duplicates retired --
 // two symbols for one value is how they silently desync.
 
-// Match types (must match KTPMatchHandler enum)
+// The header leaves the MatchType tag to the consumer; values are KTPMatchHandler's.
 enum MatchType {
 	MATCH_TYPE_COMPETITIVE = 0,
 	MATCH_TYPE_SCRIM = 1,
@@ -100,6 +110,9 @@ enum MatchType {
 	MATCH_TYPE_KTP_OT = 4,
 	MATCH_TYPE_DRAFT_OT = 5
 };
+
+// After the enum: the forward declarations carry this plugin's MatchType tag.
+#include <ktp_matchhandler>
 
 // CP name cache
 new g_cpName[MAX_CPS][64];
@@ -366,6 +379,18 @@ public ktp_match_end(const matchId[], const map[], MatchType:matchType, team1Sco
 	output_match_summary();
 
 	// Reset for next match
+	g_matchId[0] = 0;
+	reset_player_stats();
+}
+
+// No ktp_match_end follows an abort, so without this the plugin stays armed
+// under the dead matchid until the next map. No result, so no summary.
+public ktp_match_aborted(const matchId[], const map[], MatchType:matchType, const reason[]) {
+	g_matchActive = false;
+
+	if (g_pendingCount > 0)
+		flush_capture();
+
 	g_matchId[0] = 0;
 	reset_player_stats();
 }
