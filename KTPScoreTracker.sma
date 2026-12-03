@@ -1,8 +1,8 @@
-/* KTP Score Tracker v1.1.6
+/* KTP Score Tracker v1.1.7
  * Verbose capture scoring with chat output and HLStatsX-compatible logging
  *
  * AUTHOR: Nein_
- * VERSION: 1.1.6
+ * VERSION: 1.1.7
  * DATE: 2026-12-02
  *
  * DESCRIPTION:
@@ -24,6 +24,15 @@
  * - ktp_matchhandler.inc at build time (forward signatures; see compile.sh)
  *
  * CHANGELOG:
+ *   v1.1.7 (2026-12-02):
+ *     * FIXED: capout recovery never ran. register_logevent was called with
+ *       argsnum 0, which AMXX rejects without an error, and "0=Final Scores"
+ *       is an exact match against the whole line. Now argsnum 1 and a
+ *       substring filter, matching DoD's "Final Scores: Allies: %d   Axis: %d".
+ *     * ADDED: KTP_TEST_MODE build (KTP_TEST_MODE=1 bash compile.sh) with
+ *       amx_ktp_score_test_capout / amx_ktp_score_test_reset rcons, so Tier 2
+ *       can drive the Final Scores logevent through the award, the "engine
+ *       handled it" skip and the gamerules-unavailable skip. Not in a normal build.
  *   v1.1.6 (2026-12-02):
  *     * FIXED: an aborted match (.forcereset, second-half .cancel, abandoned)
  *       left g_matchActive set until the next map, so later warmup or pub caps
@@ -89,7 +98,7 @@
 #include <ktp_version_reporter>
 
 #define PLUGIN_NAME    "KTP Score Tracker"
-#define PLUGIN_VERSION "1.1.6"
+#define PLUGIN_VERSION "1.1.7"
 #define PLUGIN_AUTHOR  "Nein_"
 
 #define MAX_CPS      12
@@ -144,6 +153,13 @@ new g_lastCPFlipTeam;             // team that captured the most recent CP
 new g_scoreAtLastFlip;            // team score snapshot at moment of last CP flip
 new bool:g_capoutRecoveryDone;    // prevent double-award within a half
 
+#if defined KTP_TEST_MODE
+new bool:g_testNoGamerules;
+new bool:g_testArmed;
+new g_testSavedOwner[MAX_CPS];
+new g_testSavedScore[3];
+#endif
+
 public plugin_init() {
 	register_plugin(PLUGIN_NAME, PLUGIN_VERSION, PLUGIN_AUTHOR);
 	KTP_RegisterVersion(PLUGIN_NAME, PLUGIN_VERSION);
@@ -151,7 +167,18 @@ public plugin_init() {
 	// "Final Scores" is logged by the DoD game DLL when intermission starts.
 	// This fires at timelimit expiry BEFORE changelevel — the game is frozen
 	// but we still have a brief window to read CP state and award points.
-	register_logevent("logevent_final_scores", 0, "0=Final Scores");
+	// The line has no quotes or parens, so AMXX parses it as ONE argument holding
+	// the whole text: argsnum must be 1 (0 is rejected silently) and the filter a
+	// substring (&), since "=" would have to match the scores and newline too.
+	register_logevent("logevent_final_scores", 1, "0&Final Scores:");
+
+#if defined KTP_TEST_MODE
+	register_concmd("amx_ktp_score_test_capout", "cmd_test_capout", ADMIN_RCON,
+		"<1|2> <award|engine|nogamerules> - TEST-MODE ONLY: stage a capout, then log Final Scores");
+	register_concmd("amx_ktp_score_test_reset", "cmd_test_reset", ADMIN_RCON,
+		"- TEST-MODE ONLY: restore CP owners, team scores and match state");
+	log_amx("[KTPScoreTracker] TEST-MODE build: amx_ktp_score_test_* rcons registered");
+#endif
 
 	// Globals survive map changes in extension mode. Left armed, the h1→h2
 	// map change would count half-2 warmup caps into match stats under the
@@ -488,7 +515,12 @@ public logevent_final_scores() {
 	// window. Without gamerules the write would fail while the read silently
 	// falls back to the message-tracked score — bail before deciding anything
 	// from mismatched sources.
-	if (!dodx_has_gamerules()) {
+	new bool:haveGamerules = bool:dodx_has_gamerules();
+#if defined KTP_TEST_MODE
+	if (g_testNoGamerules)
+		haveGamerules = false;
+#endif
+	if (!haveGamerules) {
 		log_amx("[KTPScoreTracker] Capout check skipped: gamerules unavailable at intermission");
 		return;
 	}
@@ -616,3 +648,107 @@ reset_player_stats() {
 		g_playerCapCount[i] = 0;
 	}
 }
+
+// ============================================================
+// Test mode (Tier 2 only; compiled out of a normal build)
+// ============================================================
+
+#if defined KTP_TEST_MODE
+// Leaves the same state a real last-flag capture does, then emits DoD's own
+// Final Scores line through the engine log, so the registered logevent filter
+// is what decides whether logevent_final_scores runs.
+public cmd_test_capout(id, level, cid) {
+	// register_concmd's level is not enforced at client dispatch.
+	if (!cmd_access(id, level, cid, 3))
+		return PLUGIN_HANDLED;
+
+	new arg[16], mode[16];
+	read_argv(1, arg, charsmax(arg));
+	read_argv(2, mode, charsmax(mode));
+	new team = str_to_num(arg);
+
+	if (team != ALLIES && team != AXIS) {
+		console_print(id, "KTP_SCORE_TEST: ERROR reason=bad_team team=%s", arg);
+		return PLUGIN_HANDLED;
+	}
+	new bool:engineAwarded = bool:equal(mode, "engine");
+	new bool:noGamerules = bool:equal(mode, "nogamerules");
+	if (!engineAwarded && !noGamerules && !equal(mode, "award")) {
+		console_print(id, "KTP_SCORE_TEST: ERROR reason=bad_mode mode=%s", mode);
+		return PLUGIN_HANDLED;
+	}
+	if (g_cpCount < 1) {
+		console_print(id, "KTP_SCORE_TEST: ERROR reason=no_cps");
+		return PLUGIN_HANDLED;
+	}
+	// Without real gamerules only the forced-skip case means anything.
+	if (!noGamerules && !dodx_has_gamerules()) {
+		console_print(id, "KTP_SCORE_TEST: ERROR reason=gamerules_unavailable");
+		return PLUGIN_HANDLED;
+	}
+
+	test_restore();
+	for (new i = 0; i < g_cpCount; i++)
+		g_testSavedOwner[i] = dodx_objective_get_data(i, CP_owner);
+	g_testSavedScore[ALLIES] = dodx_get_team_score(ALLIES);
+	g_testSavedScore[AXIS] = dodx_get_team_score(AXIS);
+	g_testArmed = true;
+
+	for (new i = 0; i < g_cpCount; i++)
+		dodx_objective_set_data(i, CP_owner, team);
+
+	g_matchActive = true;
+	if (!g_matchId[0])
+		copy(g_matchId, charsmax(g_matchId), "tier2-capout-test");
+	g_capoutRecoveryDone = false;
+	g_lastCPFlipTime = get_gametime();
+	g_lastCPFlipTeam = team;
+	g_scoreAtLastFlip = dodx_get_team_score(team);
+
+	new bonus = get_capout_bonus(team);
+	if (engineAwarded)
+		dodx_set_team_score(team, g_scoreAtLastFlip + bonus);
+	g_testNoGamerules = noGamerules;
+
+	new before = dodx_get_team_score(team);
+	log_message("Final Scores: Allies: %d   Axis: %d",
+		dodx_get_team_score(ALLIES), dodx_get_team_score(AXIS));
+	new after = dodx_get_team_score(team);
+	g_testNoGamerules = false;
+
+	console_print(id, "KTP_SCORE_TEST: mode=%s team=%d cps=%d bonus=%d before=%d after=%d done=%d",
+		mode, team, g_cpCount, bonus, before, after, g_capoutRecoveryDone);
+	return PLUGIN_HANDLED;
+}
+
+public cmd_test_reset(id, level, cid) {
+	if (!cmd_access(id, level, cid, 1))
+		return PLUGIN_HANDLED;
+
+	test_restore();
+	console_print(id, "KTP_SCORE_TEST: reset");
+	return PLUGIN_HANDLED;
+}
+
+test_restore() {
+	g_testNoGamerules = false;
+	if (!g_testArmed)
+		return;
+
+	for (new i = 0; i < g_cpCount; i++)
+		dodx_objective_set_data(i, CP_owner, g_testSavedOwner[i]);
+	if (dodx_has_gamerules()) {
+		dodx_set_team_score(ALLIES, g_testSavedScore[ALLIES]);
+		dodx_set_team_score(AXIS, g_testSavedScore[AXIS]);
+	}
+
+	g_matchActive = false;
+	if (equal(g_matchId, "tier2-capout-test"))
+		g_matchId[0] = 0;
+	g_capoutRecoveryDone = false;
+	g_lastCPFlipTime = 0.0;
+	g_lastCPFlipTeam = 0;
+	g_scoreAtLastFlip = 0;
+	g_testArmed = false;
+}
+#endif
