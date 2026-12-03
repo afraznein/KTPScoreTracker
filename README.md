@@ -1,4 +1,4 @@
-# KTP Score Tracker v1.1.6
+# KTP Score Tracker v1.1.7
 
 Verbose capture scoring plugin for KTP Day of Defeat servers. Outputs real-time capture notifications to chat and logs detailed HLStatsX-compatible entries to the server log.
 
@@ -33,6 +33,17 @@ score is ever disputed, grep for these first.
 The bonus amount comes from `mp_clan_scoring_bonus_allies` /
 `mp_clan_scoring_bonus_axis` (read only — map configs set them). Recovery is
 skipped when the relevant cvar is `<= 0`.
+
+⚠️ **Before 1.1.7 this never ran.** The `Final Scores` logevent was registered
+with an argument count AMXX rejects, so the handler was never called and nothing
+logged an error. 1.1.7 fixes the registration. It still has to pass the Tier 2
+capout case before the plugin is enabled anywhere.
+
+A `KTP_TEST_MODE=1 bash compile.sh` build (output in `compiled/test/`, never
+staged) adds two rcons for that case: `amx_ktp_score_test_capout <1|2>
+<award|engine|nogamerules>` stages a capout and logs DoD's `Final Scores` line
+through the engine log, and `amx_ktp_score_test_reset` puts CP owners, team
+scores and match state back.
 
 ## Requirements
 
@@ -136,6 +147,6 @@ These two are the audit trail for any score the plugin changed.
 
 ## Version
 
-Current: v1.1.6
+Current: v1.1.7
 
 See [CHANGELOG.md](CHANGELOG.md) for full version history.

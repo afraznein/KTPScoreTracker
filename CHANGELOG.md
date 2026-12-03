@@ -61,6 +61,40 @@ takes the 4-arg signature with `half`, which landed in **0.10.39**. On
 duplicate that the shipped source contains, so it read as violated on first
 inspection. Restated as legacy — prefer `ALLIES`/`AXIS`, don't add call sites.
 
+## [1.1.7] - 2026-12-02
+
+### Fixed
+
+**Capout recovery never ran.** `register_logevent("logevent_final_scores", 0,
+"0=Final Scores")` could not work, for two independent reasons:
+
+- KTPAMXX's `LogEventsMngr::registerLogEvent` returns 0 for an argument count
+  below 1, so the logevent was never registered. `register_logevent` returns 0
+  with no error, and the plugin ignored the return.
+- Logevents dispatch by exact argument count, and DoD's line
+  (`Final Scores: Allies: %d   Axis: %d`, read from `dod_i386.so`) has no
+  quotes or parens, so it parses as one argument holding the whole line,
+  newline included. `=` is an exact `strcmp` against that, so it could not match.
+
+Now `register_logevent("logevent_final_scores", 1, "0&Final Scores:")`. The
+plugin is enabled nowhere, so nothing live changes.
+
+### Added
+
+**`KTP_TEST_MODE` build for the Tier 2 capout case.** `KTP_TEST_MODE=1 bash
+compile.sh` builds to `compiled/test/` and is never staged. It adds:
+
+- `amx_ktp_score_test_capout <1|2> <award|engine|nogamerules>`: saves CP owners
+  and team scores, sets every CP to the team, arms the same state a last-flag
+  capture leaves, and logs DoD's `Final Scores` line through the engine log. So
+  the registered filter decides whether the handler runs. `engine` pre-adds the
+  bonus to the team score; `nogamerules` makes the handler see gamerules as
+  unavailable. Replies `KTP_SCORE_TEST: mode=... before=... after=... done=...`.
+- `amx_ktp_score_test_reset`: restores CP owners, team scores and match state.
+
+Both are `ADMIN_RCON` and `cmd_access`-checked. A normal build contains neither,
+nor the gamerules override in `logevent_final_scores`.
+
 ## [1.1.6] - 2026-12-02
 
 ### Fixed

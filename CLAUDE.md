@@ -16,6 +16,8 @@ This will:
 2. Output to `compiled/KTPScoreTracker.amxx`
 3. Auto-stage to `N:\Nein_\KTP Git Projects\KTP DoD Server\serverfiles\dod\addons\ktpamx\plugins\` (set `KTP_NO_STAGE=1` to skip)
 
+`KTP_TEST_MODE=1 bash compile.sh` builds the Tier 2 test variant into `compiled/test/` and never stages it. It adds the `amx_ktp_score_test_*` rcons that KTPInfrastructure's Tier 2 capout case drives; never stage it to the fleet.
+
 ## Project Structure
 - `KTPScoreTracker.sma` - Main plugin source
 - `compile.sh` - WSL compile script (also generates `build_info.inc` with git SHA + UTC build time)

@@ -1,5 +1,7 @@
 #!/bin/bash
 # KTPScoreTracker compile script (WSL)
+#   bash compile.sh                  # production build -> compiled/, staged
+#   KTP_TEST_MODE=1 bash compile.sh  # Tier 2 test build -> compiled/test/, never staged
 
 set -e
 
@@ -40,6 +42,11 @@ INCLUDE_DIR="$AMXX_DIR/plugins/include"
 COMPILER="$AMXX_DIR/obj-linux/packages/base/addons/ktpamx/scripting/amxxpc"
 COMPILER_LIB="$AMXX_DIR/obj-linux/packages/base/addons/ktpamx/scripting/amxxpc32.so"
 OUTPUT_DIR="$SCRIPT_DIR/compiled"
+# Empty = production build; "1" = test-mode build.
+TEST_MODE="${KTP_TEST_MODE:-}"
+if [ "$TEST_MODE" = "1" ]; then
+    OUTPUT_DIR="$SCRIPT_DIR/compiled/test"
+fi
 # Staging is the maintainer's local test tree; overridable, and every
 # call site already skips it when absent, so a contributor just builds.
 STAGING_DIR="${KTP_STAGING_DIR:-/mnt/n/Nein_/KTP Git Projects/KTP DoD Server/serverfiles/dod/addons/ktpamx/plugins}"
@@ -48,10 +55,16 @@ STAGING_DIR="${KTP_STAGING_DIR:-/mnt/n/Nein_/KTP Git Projects/KTP DoD Server/ser
 # pinned to a reviewed build -- doing exactly that churned a wave pin on
 # 2026-08-10. Every stage call site already tests -d, so a sentinel disables it.
 [ -n "${KTP_NO_STAGE:-}" ] && STAGING_DIR="(staging disabled by KTP_NO_STAGE)"
+# A test-mode build must never reach the production staging tree.
+[ "$TEST_MODE" = "1" ] && STAGING_DIR="(staging disabled for a KTP_TEST_MODE build)"
 
 
 echo "========================================"
-echo "KTPScoreTracker Plugin Compiler (WSL)"
+if [ "$TEST_MODE" = "1" ]; then
+    echo "KTPScoreTracker Plugin Compiler (TEST-MODE)"
+else
+    echo "KTPScoreTracker Plugin Compiler (WSL)"
+fi
 echo "========================================"
 echo ""
 
@@ -166,7 +179,13 @@ echo "[INFO] Compiling KTPScoreTracker.sma..."
 cd "$BUILD_DIR"
 # `set -e` would kill the script here before the verdict below.
 set +e
-./amxxpc KTPScoreTracker.sma -i./include -oKTPScoreTracker.amxx
+# amxxpc takes trailing NAME=VALUE args as #defines.
+if [ "$TEST_MODE" = "1" ]; then
+    echo "[INFO] Building with -DKTP_TEST_MODE: adds amx_ktp_score_test_capout / amx_ktp_score_test_reset (ADMIN_RCON)"
+    ./amxxpc KTPScoreTracker.sma -i./include -oKTPScoreTracker.amxx KTP_TEST_MODE=1
+else
+    ./amxxpc KTPScoreTracker.sma -i./include -oKTPScoreTracker.amxx
+fi
 AMXXPC_RC=$?
 set -e
 
