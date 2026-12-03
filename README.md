@@ -1,4 +1,4 @@
-# KTP Score Tracker v1.1.7
+# KTP Score Tracker v1.1.8
 
 Verbose capture scoring plugin for KTP Day of Defeat servers. Outputs real-time capture notifications to chat and logs detailed HLStatsX-compatible entries to the server log.
 
@@ -37,7 +37,13 @@ skipped when the relevant cvar is `<= 0`.
 ⚠️ **Before 1.1.7 this never ran.** The `Final Scores` logevent was registered
 with an argument count AMXX rejects, so the handler was never called and nothing
 logged an error. 1.1.7 fixes the registration. It still has to pass the Tier 2
-capout case before the plugin is enabled anywhere.
+capout case before the plugin is enabled anywhere, and one real half has to
+run to the timelimit with the plugin loaded: the Tier 2 case injects its own
+`Final Scores` line, so it cannot show where the game DLL's real line falls
+against the map-change latch. Every run of the handler logs
+`ST_CAPOUT_HANDLER` (its inputs) and exactly one `ST_CAPOUT_DECISION`
+(`award` or `skip` with a reason) to the AMXX log, which is what that half is
+read by.
 
 A `KTP_TEST_MODE=1 bash compile.sh` build (output in `compiled/test/`, never
 staged) adds two rcons for that case: `amx_ktp_score_test_capout <1|2>
@@ -147,6 +153,6 @@ These two are the audit trail for any score the plugin changed.
 
 ## Version
 
-Current: v1.1.7
+Current: v1.1.8
 
 See [CHANGELOG.md](CHANGELOG.md) for full version history.

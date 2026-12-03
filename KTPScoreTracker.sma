@@ -1,9 +1,9 @@
-/* KTP Score Tracker v1.1.7
+/* KTP Score Tracker v1.1.8
  * Verbose capture scoring with chat output and HLStatsX-compatible logging
  *
  * AUTHOR: Nein_
- * VERSION: 1.1.7
- * DATE: 2026-12-02
+ * VERSION: 1.1.8
+ * DATE: 2026-12-03
  *
  * DESCRIPTION:
  * Consumes DODX control point forwards to provide real-time capture
@@ -24,6 +24,10 @@
  * - ktp_matchhandler.inc at build time (forward signatures; see compile.sh)
  *
  * CHANGELOG:
+ *   v1.1.8 (2026-12-03):
+ *     * ADDED: ST_CAPOUT_HANDLER log line at Final Scores handler entry and one
+ *       ST_CAPOUT_DECISION line per run, so a real timelimit half shows whether
+ *       the handler runs before the changelevel latch and why it skipped.
  *   v1.1.7 (2026-12-02):
  *     * FIXED: capout recovery never ran. register_logevent was called with
  *       argsnum 0, which AMXX rejects without an error, and "0=Final Scores"
@@ -98,7 +102,7 @@
 #include <ktp_version_reporter>
 
 #define PLUGIN_NAME    "KTP Score Tracker"
-#define PLUGIN_VERSION "1.1.7"
+#define PLUGIN_VERSION "1.1.8"
 #define PLUGIN_AUTHOR  "Nein_"
 
 #define MAX_CPS      12
@@ -502,42 +506,49 @@ output_match_summary() {
 // At this point g_fGameOver is set in the game DLL, but the engine hasn't
 // called changelevel yet. We can still read CP state and modify scores.
 public logevent_final_scores() {
-	if (!g_matchActive)
-		return;
-
-	if (g_capoutRecoveryDone)
-		return;
-
-	if (g_cpCount < 1)
-		return;
-
-	// This path reads AND writes gamerules scores inside the pre-changelevel
-	// window. Without gamerules the write would fail while the read silently
-	// falls back to the message-tracked score — bail before deciding anything
-	// from mismatched sources.
 	new bool:haveGamerules = bool:dodx_has_gamerules();
 #if defined KTP_TEST_MODE
 	if (g_testNoGamerules)
 		haveGamerules = false;
 #endif
+	new Float:elapsed = get_gametime() - g_lastCPFlipTime;
+	new capoutTeam = check_all_cps_owned();
+
+	// Entry line, unconditional: it is what shows whether a real timelimit's
+	// Final Scores reaches this handler before the changelevel latch drops it.
+	log_amx("ST_CAPOUT_HANDLER t=%.3f active=%d done=%d cps=%d gamerules=%d since_flip=%.3f flip_team=%d flip_score=%d all_owner=%d scores=%d:%d",
+		get_gametime(), g_matchActive, g_capoutRecoveryDone, g_cpCount, haveGamerules,
+		(g_lastCPFlipTime == 0.0) ? -1.0 : elapsed, g_lastCPFlipTeam, g_scoreAtLastFlip, capoutTeam,
+		dodx_get_team_score(ALLIES), dodx_get_team_score(AXIS));
+
+	if (!g_matchActive)
+		return capout_decision("skip", "not_live");
+
+	if (g_capoutRecoveryDone)
+		return capout_decision("skip", "already_done");
+
+	if (g_cpCount < 1)
+		return capout_decision("skip", "no_cps");
+
+	// This path reads AND writes gamerules scores inside the pre-changelevel
+	// window. Without gamerules the write would fail while the read silently
+	// falls back to the message-tracked score — bail before deciding anything
+	// from mismatched sources.
 	if (!haveGamerules) {
 		log_amx("[KTPScoreTracker] Capout check skipped: gamerules unavailable at intermission");
-		return;
+		return capout_decision("skip", "no_gamerules");
 	}
 
 	// Only recover if a CP flip happened very recently (same frame / within window)
-	new Float:elapsed = get_gametime() - g_lastCPFlipTime;
 	if (g_lastCPFlipTime == 0.0 || elapsed > CAPOUT_RECOVERY_WINDOW)
-		return;
+		return capout_decision("skip", "no_recent_flip");
 
-	// Check if all CPs are owned by the same team
-	new capoutTeam = check_all_cps_owned();
 	if (capoutTeam == 0)
-		return;
+		return capout_decision("skip", "mixed_owner");
 
 	// Safety: the capout team should match the team that just flipped a CP
 	if (capoutTeam != g_lastCPFlipTeam)
-		return;
+		return capout_decision("skip", "owner_not_flip_team");
 
 	// Check if the engine already awarded the capout bonus.
 	// Compare current score against our snapshot from the moment of the CP flip.
@@ -553,12 +564,20 @@ public logevent_final_scores() {
 		// are both included in this delta. No recovery needed.
 		log_amx("[KTPScoreTracker] Capout check: %s owns all %d CPs but score already jumped %d (>= bonus %d) since last flip — engine handled it",
 			(capoutTeam == ALLIES) ? "Allies" : "Axis", g_cpCount, scoreDelta, bonus);
-		return;
+		return capout_decision("skip", "engine_handled", scoreDelta, bonus);
 	}
 
 	// All CPs owned by one team + recent flip + intermission just started
 	// + score did NOT include the bonus = capout was stolen by timelimit
+	capout_decision("award", "bonus_missing", scoreDelta, bonus);
 	award_capout_recovery(capoutTeam);
+	return 0;
+}
+
+// One greppable verdict per handler run; award_capout_recovery logs the outcome.
+capout_decision(const decision[], const reason[], delta = 0, bonus = 0) {
+	log_amx("ST_CAPOUT_DECISION %s reason=%s delta=%d bonus=%d", decision, reason, delta, bonus);
+	return 0;
 }
 
 // Capout bonus for a side. Was duplicated verbatim at two call sites, which is how
