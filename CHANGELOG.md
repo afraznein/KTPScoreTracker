@@ -61,6 +61,33 @@ takes the 4-arg signature with `half`, which landed in **0.10.39**. On
 duplicate that the shipped source contains, so it read as violated on first
 inspection. Restated as legacy — prefer `ALLIES`/`AXIS`, don't add call sites.
 
+## [1.1.8] - 2026-12-03
+
+### Added
+
+**Diagnostic log lines for the capout-recovery handler.** The Tier 2 capout case
+proves the logevent filter and the handler logic, but it emits its own `Final
+Scores` line, so it cannot show three things about a real timelimit: whether the
+game DLL's line arrives before KTPAMXX latches the map change (after it, the
+logevent is dropped and recovery never runs, silently), whether it arrives
+before KTPMatchHandler reads the half scores at its first `pfnChangeLevel`, and
+whether a normal capout inside the 2 s window already carries the bonus.
+
+- `ST_CAPOUT_HANDLER` is logged on every entry, before any guard, with
+  gametime, `active`, `done`, `cps`, `gamerules`, `since_flip` (-1 if no flip
+  this half), `flip_team`, `flip_score`, `all_owner` and `scores=<allies>:<axis>`.
+- `ST_CAPOUT_DECISION award|skip reason=<...> delta=<n> bonus=<n>` is logged
+  exactly once per entry. The guard returns that used to be silent now say
+  which guard fired (`not_live`, `already_done`, `no_cps`, `no_gamerules`,
+  `no_recent_flip`, `mixed_owner`, `owner_not_flip_team`, `engine_handled`).
+
+Both go through `log_amx`, so they land in the AMXX log in execution order with
+KTPMatchHandler's `event=PFN_CHANGELEVEL_FIRED`. They are not `log_message`
+lines and add nothing to the HLStatsX feed. No behaviour change: the guards,
+their order and the award path are as in 1.1.7; the gamerules query and the
+CP-ownership scan now run before the guards instead of after the first three,
+and both are read-only.
+
 ## [1.1.7] - 2026-12-02
 
 ### Fixed
