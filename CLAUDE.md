@@ -22,7 +22,7 @@ This will:
 - `KTPScoreTracker.sma` - Main plugin source
 - `compile.sh` - WSL compile script (also generates `build_info.inc` with git SHA + UTC build time)
 - `compiled/` - Compiled .amxx output (gitignored)
-- `include/ktp_matchhandler.inc` - Vendored forward signatures; `compile.sh` prefers a sibling `KTPMatchHandler` checkout (or `KTPMATCHHANDLER_ROOT`) and warns when the two differ
+- `include/ktp_matchhandler.inc` - Vendored forward signatures; `compile.sh` prefers a sibling `KTPMatchHandler` checkout (or `KTPMATCHHANDLER_ROOT`) and warns when the two differ; CI's `header-and-test-build` job fails on a non-comment difference and also compiles the `KTP_TEST_MODE` build
 - `CHANGELOG.md` - Version history
 - `README.md` - Documentation
 - `.github/workflows/smoke.yml` - Tier 1 build-time smoke (calls KTPInfrastructure's reusable workflow)

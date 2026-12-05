@@ -4,6 +4,20 @@ All notable changes to KTPScoreTracker will be documented in this file.
 
 ## [Unreleased]
 
+### CI
+
+**CI now fails when the vendored forward header drifts, and compiles the test
+build.** CI builds with `include/ktp_matchhandler.inc`, and the only drift check
+was a local `[WARN]` in `compile.sh`, so a forward signature changed in
+KTPMatchHandler would have left CI green while the handler here mis-bound. A new
+`header-and-test-build` job fetches KTPMatchHandler's header from `main` and
+runs `scripts/check_matchhandler_header.py`, which fails on any difference
+outside comments and whitespace. The same job compiles the `KTP_TEST_MODE`
+variant, which no CI step built before, so an error inside the test-mode block
+surfaced only when someone built the Tier 2 runner artifact. The vendored header
+is refreshed to KTPMatchHandler's current copy (comments only; the signatures
+were already identical).
+
 ### Documentation
 
 **A reported CP index-space bug did not reproduce — pinned the invariant so the

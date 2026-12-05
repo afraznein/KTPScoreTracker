@@ -55,7 +55,7 @@ scores and match state back.
 
 - **DODX module with CP tracking** (controlpoints_init, dod_control_point_captured, dod_score_event forwards)
 - **KTPMatchHandler v0.10.39+** (for ktp_match_start/ktp_match_end forwards) — 0.10.39 is the real floor, not 0.10.1: that release added the 4th `half` parameter to `ktp_match_start` and made it fire on every half. Against 0.10.1–0.10.38 this plugin mis-binds the forward. `ktp_match_aborted` (1.1.6+) needs **0.10.188+**; on an older handler it never fires, and an aborted match stays armed until the next map as before.
-- **`ktp_matchhandler.inc` at build time** — the forward signatures. `compile.sh` takes it from a sibling `KTPMatchHandler` checkout (or `KTPMATCHHANDLER_ROOT`) and otherwise uses the vendored `include/ktp_matchhandler.inc`, which is what CI builds with. Refresh the vendored copy when KTPMatchHandler changes a forward; `compile.sh` warns when they differ.
+- **`ktp_matchhandler.inc` at build time** — the forward signatures. `compile.sh` takes it from a sibling `KTPMatchHandler` checkout (or `KTPMATCHHANDLER_ROOT`) and otherwise uses the vendored `include/ktp_matchhandler.inc`, which is what CI builds with. Refresh the vendored copy when KTPMatchHandler changes a forward; `compile.sh` warns when they differ, and CI fails when they differ in anything but comments (`scripts/check_matchhandler_header.py`).
 - **`ktp_version_reporter` shared include** (KTPAMXX) — enrolls the plugin in the fleet-wide `amx_ktp_versions` rcon (ADMIN_RCON); also a hard build dependency
 
 ## Installation
