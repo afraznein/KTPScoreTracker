@@ -1,13 +1,13 @@
-# KTP Score Tracker v1.1.8
+# KTP Score Tracker v1.1.9
 
 Verbose capture scoring plugin for KTP Day of Defeat servers. Outputs real-time capture notifications to chat and logs detailed HLStatsX-compatible entries to the server log.
 
 ## Features
 
 - Real-time chat notifications when flags are captured (who captured, how many points)
-- Batched multi-player capture display (all cappers shown in one line)
-- Per-player capture stats tracked across the match
-- End-of-match capture summary printed to chat (connected players only — a capper who left before match end is omitted)
+- Batched multi-player capture display (all cappers in one line, split across lines when long)
+- Per-player capture stats tracked across the match, both halves, keyed by SteamID so a reconnect or the halftime map change does not reset them
+- End-of-match capture summary printed to chat, including cappers who left before the end
 - HLStatsX-compatible server log entries for future stats integration
 - **Timelimit capout recovery** — awards a capout bonus the engine drops (see below)
 
@@ -32,7 +32,7 @@ score is ever disputed, grep for these first.
 
 The bonus amount comes from `mp_clan_scoring_bonus_allies` /
 `mp_clan_scoring_bonus_axis` (read only — map configs set them). Recovery is
-skipped when the relevant cvar is `<= 0`.
+skipped when the relevant cvar is `<= 0`. The map configs set 60; `basicdraft.cfg` sets 1000.
 
 ⚠️ **Before 1.1.7 this never ran.** The `Final Scores` logevent was registered
 with an argument count AMXX rejects, so the handler was never called and nothing
@@ -46,7 +46,7 @@ against the map-change latch. Every run of the handler logs
 read by.
 
 A `KTP_TEST_MODE=1 bash compile.sh` build (output in `compiled/test/`, never
-staged) adds two rcons for that case: `amx_ktp_score_test_capout <1|2>
+staged; its version carries a `-test` suffix) adds two rcons for that case: `amx_ktp_score_test_capout <1|2>
 <award|engine|nogamerules>` stages a capout and logs DoD's `Final Scores` line
 through the engine log, and `amx_ktp_score_test_reset` puts CP owners, team
 scores and match state back.
@@ -99,7 +99,7 @@ With no captures on record the summary collapses to a single line:
 
 **Capout recovery:**
 ```
-[KTP] CAPOUT RECOVERY: Allies captured all 5 flags at timelimit — +5 bonus points awarded
+[KTP] CAPOUT RECOVERY: Allies captured all 5 flags at timelimit — +60 bonus points awarded
 ```
 
 ## Server Log Format
@@ -111,13 +111,15 @@ match (`.forcereset`, a second-half `.cancel`, an abandoned half) disarms the pl
 through `ktp_match_aborted` (1.1.6+): the matchid and per-player stats are cleared and
 no summary is printed.
 
-**Known limit — the CP on a score event is resolved by DODX, not here.** When a
-player's ObjScore arrives before its SetObj, DODX resolves the score's `cp_index` at
-send time (about 0.25 s later) to the most recently flipped CP. Two flags taken by the
-same side inside that window give both sets of cappers the second flag's name in chat
-and in `ktp_cap_score`. Per-player capture counts and points are unaffected. The CP
-field is only exact once DODX records the pending CP per player when SetObj arrives;
-that is a KTPAMXX change, not one in this repo.
+`ktp_cap_summary` carries the name, userid and team last seen on that player's most
+recent capture, so a player who left before the end is still listed.
+
+**The CP on a score event comes from DODX.** It is exact from the KTPAMXX build
+carrying `6b460a0a4`, which records the pending CP per player when SetObj arrives.
+On an older DODX, two flags taken by the same side within about 0.25 s give both
+sets of cappers the second flag's index in `ktp_cap_score` and in chat. Since 1.1.9
+the chat line takes its flag and team from the score event that opens the batch,
+not from the last capture forward, so it follows the same `cp_index` as the log.
 
 **CP ownership change:**
 ```
@@ -136,12 +138,12 @@ KTP_CP_CAPTURED (cp "3") (name "POINT_ANZIO_PLAZA") (new_owner "2") (old_owner "
 
 **Capout recovery** (awarded):
 ```
-KTP_CAPOUT_RECOVERY (team "Allies") (bonus "5") (old_score "12") (new_score "17") (cps "5") (matchid "1772072225-ATL5") (elapsed "0.031")
+KTP_CAPOUT_RECOVERY (team "Allies") (bonus "60") (old_score "12") (new_score "72") (cps "5") (matchid "1772072225-ATL5") (elapsed "0.031")
 ```
 
 **Capout recovery** (write rejected — nothing awarded):
 ```
-KTP_CAPOUT_RECOVERY_FAILED (team "Allies") (bonus "5") (matchid "1772072225-ATL5")
+KTP_CAPOUT_RECOVERY_FAILED (team "Allies") (bonus "60") (matchid "1772072225-ATL5")
 ```
 
 These two are the audit trail for any score the plugin changed.
@@ -153,6 +155,6 @@ These two are the audit trail for any score the plugin changed.
 
 ## Version
 
-Current: v1.1.8
+Current: v1.1.9
 
 See [CHANGELOG.md](CHANGELOG.md) for full version history.
