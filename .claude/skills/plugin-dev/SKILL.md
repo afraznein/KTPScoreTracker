@@ -23,7 +23,7 @@ production incident.
   and NO fakemeta. Engine/game events come only from DODX forwards
   (`dod_control_point_captured`, `dod_score_event`) and KTPMatchHandler's
   `ktp_match_start`/`ktp_match_end` forwards. Never add a fakemeta dependency.
-- Plugin globals (`g_matchId`, `g_matchActive`, per-slot capture stats) persist
+- Plugin globals (`g_matchId`, `g_matchActive`, per-player capture stats) persist
   for the whole server process, not per map — extension mode never restarts the
   plugin on a map change. Any new global needs an explicit reset plan; don't
   assume a map change clears anything.
@@ -80,7 +80,9 @@ they were retired in 1.1.5 (ST-04) and every team-symbol site now reads
 ## Pawn checklist (apply to every diff)
 - `charsmax(buf)` for every format/copy; watch truncation on composed chat lines.
 - Every `set_task` with a deferred id: revalidate identity at flush (see above),
-  and make sure disconnect clears that slot's pending/stat state (don't let a
+  and never key per-match state by slot: extension mode fires
+  `client_disconnected` for every player at the halftime map change, so a slot
+  table cleared on disconnect loses the first half (key by authid; don't let a
   substitute inherit a leaver's capture stats).
 - Check return values of natives that can fail (`dodx_set_team_score`,
   `dodx_has_gamerules()` et al.) — log a distinct failure line, award nothing.
