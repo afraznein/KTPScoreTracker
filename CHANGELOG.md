@@ -75,6 +75,43 @@ takes the 4-arg signature with `half`, which landed in **0.10.39**. On
 duplicate that the shipped source contains, so it read as violated on first
 inspection. Restated as legacy — prefer `ALLIES`/`AXIS`, don't add call sites.
 
+## [1.1.9] - 2026-12-05
+
+### Fixed
+
+**The end-of-match capture summary covered the second half only.** Per-player
+stats were indexed by player slot and cleared in `client_disconnected`. In
+extension mode KTPAMXX fires `client_disconnected` for every player at every map
+change, including the halftime one, so every first-half capture was wiped before
+the summary printed. A player who reconnected mid-half lost their count the same
+way, and the summary left out anyone who had left. Stats are now keyed by SteamID
+(by userid for shared ids such as `BOT` or `STEAM_ID_LAN`) and cleared only at
+the match boundary, so the disconnect clear is gone. A capper who left still
+appears in the chat summary and in `ktp_cap_summary`, with the name, userid and
+team last seen on a capture. The log line's format is unchanged.
+
+**A capture line could be labelled with another flag and team.** Only the
+capture forward set the pending batch's CP and owner, and score events arrive
+from each capper's own PreThink about 0.25 s later. If the other team took a
+second flag in that gap, the first flag's cappers were printed under the second
+flag's name and team. If one capper's score came in after the batch flushed, it
+opened a new batch labelled `CP_-1`. A score event that opens a batch now sets
+the CP from its own `cp_index` and the team from the player.
+
+**Long capture lines were cut off in chat.** The player list was built into one
+512-byte line, well past what a chat message carries, so the last cappers were
+dropped on a big capture with long names. It is now split across lines.
+
+### Changed
+
+- A failed `Final Scores` logevent registration is logged instead of ignored.
+- A `KTP_TEST_MODE` build reports its version as `1.1.9-test`, so it cannot be
+  mistaken for the production build by `amx_ktp_versions`. Stage it on the Tier 2
+  runner with `--version 1.1.9-test`.
+- README: the CP-attribution limit is restated for the KTPAMXX build that fixed it,
+  the summary is no longer described as connected-players-only, and the capout
+  examples use the map configs' bonus.
+
 ## [1.1.8] - 2026-12-03
 
 ### Added

@@ -1,9 +1,9 @@
-/* KTP Score Tracker v1.1.8
+/* KTP Score Tracker v1.1.9
  * Verbose capture scoring with chat output and HLStatsX-compatible logging
  *
  * AUTHOR: Nein_
- * VERSION: 1.1.8
- * DATE: 2026-12-03
+ * VERSION: 1.1.9
+ * DATE: 2026-12-05
  *
  * DESCRIPTION:
  * Consumes DODX control point forwards to provide real-time capture
@@ -24,6 +24,16 @@
  * - ktp_matchhandler.inc at build time (forward signatures; see compile.sh)
  *
  * CHANGELOG:
+ *   v1.1.9 (2026-12-05):
+ *     * FIXED: per-match capture stats were slot-indexed and cleared on
+ *       client_disconnected, which extension mode fires for every player at
+ *       the halftime map change, so the summary covered the second half only.
+ *       Stats are now keyed by authid and cleared only at the match boundary.
+ *     * FIXED: a score event that starts a capture batch now sets the batch's
+ *       CP and team from itself, not from the last capture forward.
+ *     * FIXED: a long capture line is split across chat lines instead of cut off.
+ *     * CHANGED: a failed Final Scores logevent registration is logged.
+ *     * CHANGED: a KTP_TEST_MODE build reports its version with a -test suffix.
  *   v1.1.8 (2026-12-03):
  *     * ADDED: ST_CAPOUT_HANDLER log line at Final Scores handler entry and one
  *       ST_CAPOUT_DECISION line per run, so a real timelimit half shows whether
@@ -102,11 +112,21 @@
 #include <ktp_version_reporter>
 
 #define PLUGIN_NAME    "KTP Score Tracker"
-#define PLUGIN_VERSION "1.1.8"
+// The test build carries rcons that rewrite CP owners and scores; its version
+// must not read as a production build's.
+#if defined KTP_TEST_MODE
+#define PLUGIN_VERSION "1.1.9-test"
+#else
+#define PLUGIN_VERSION "1.1.9"
+#endif
 #define PLUGIN_AUTHOR  "Nein_"
 
 #define MAX_CPS      12
 #define MAX_CAPPERS  13
+#define MAX_TRACKED  64
+
+// SayText cuts a long line off; keep each capture line well under its limit.
+#define CHAT_LINE_MAX 150
 
 // Task ID for batch flush
 #define TASK_FLUSH_CAPTURE 55700
@@ -135,9 +155,17 @@ new g_cpCount;
 new bool:g_matchActive;
 new g_matchId[64];
 
-// Per-player match stats (indexed by player id, 1-32)
-new g_playerCapPoints[33];
-new g_playerCapCount[33];
+// Per-match capture stats, keyed by player identity rather than slot: extension
+// mode disconnects every slot at the halftime map change.
+new g_statKey[MAX_TRACKED][40];
+new g_statName[MAX_TRACKED][32];
+new g_statAuth[MAX_TRACKED][35];
+new g_statTeam[MAX_TRACKED][16];
+new g_statUserId[MAX_TRACKED];
+new g_statPoints[MAX_TRACKED];
+new g_statCaps[MAX_TRACKED];
+new g_statCount;
+new bool:g_statFullLogged;
 
 // Pending capture batch
 new g_pendingCP = -1;
@@ -174,7 +202,8 @@ public plugin_init() {
 	// The line has no quotes or parens, so AMXX parses it as ONE argument holding
 	// the whole text: argsnum must be 1 (0 is rejected silently) and the filter a
 	// substring (&), since "=" would have to match the scores and newline too.
-	register_logevent("logevent_final_scores", 1, "0&Final Scores:");
+	if (!register_logevent("logevent_final_scores", 1, "0&Final Scores:"))
+		log_amx("[KTPScoreTracker] register_logevent(Final Scores) FAILED: capout recovery cannot run");
 
 #if defined KTP_TEST_MODE
 	register_concmd("amx_ktp_score_test_capout", "cmd_test_capout", ADMIN_RCON,
@@ -191,19 +220,6 @@ public plugin_init() {
 	g_matchActive = false;
 	g_pendingCP = -1;
 	g_pendingCount = 0;
-}
-
-// ============================================================
-// Client Disconnect
-// ============================================================
-
-public client_disconnected(id) {
-	// Stats are slot-indexed — a sub joining into this slot must not
-	// inherit the leaver's captures.
-	if (id >= 1 && id <= 32) {
-		g_playerCapPoints[id] = 0;
-		g_playerCapCount[id] = 0;
-	}
 }
 
 // ============================================================
@@ -282,6 +298,13 @@ public dod_score_event(id, score_delta, total_score, cp_index) {
 	if (g_pendingCP != cp_index && g_pendingCount > 0)
 		flush_capture();
 
+	// The batch's label comes from the event that opens it. The last capture
+	// forward can belong to another flag, or the batch it labelled has flushed.
+	if (g_pendingCount == 0) {
+		g_pendingCP = cp_index;
+		g_pendingOwner = get_user_team(id);
+	}
+
 	// Add player to batch
 	if (g_pendingCount < MAX_CAPPERS) {
 		g_pendingPlayers[g_pendingCount] = id;
@@ -290,18 +313,14 @@ public dod_score_event(id, score_delta, total_score, cp_index) {
 		g_pendingCount++;
 	}
 
-	// Update match stats (id already validated by the top guard)
-	if (g_matchActive) {
-		g_playerCapPoints[id] += score_delta;
-		g_playerCapCount[id]++;
-	}
-
-	// Log individual score
 	new name[32], authid[35], teamName[16];
 	get_user_name(id, name, charsmax(name));
 	get_user_authid(id, authid, charsmax(authid));
 	get_user_team(id, teamName, charsmax(teamName));
 	new userId = get_user_userid(id);
+
+	if (g_matchActive)
+		record_capture(name, authid, teamName, userId, score_delta);
 
 	new cpName[64];
 	if (cp_index >= 0 && cp_index < g_cpCount)
@@ -350,9 +369,14 @@ flush_capture() {
 	else
 		formatex(cpName, charsmax(cpName), "CP_%d", g_pendingCP);
 
-	// Build player list: "Player1 (+2), Player2 (+2)"
-	new playerList[512];
+	// "[KTP] Allies captured X: Player1 (+2), Player2 (+2)", split across lines
+	// before a line outgrows what one chat message carries.
+	new header[96];
+	formatex(header, charsmax(header), "[KTP] %s captured %s: ", teamStr, cpName);
+	new headerLen = strlen(header);
+	new playerList[CHAT_LINE_MAX + 1];
 	new pos = 0;
+	new entry[64];
 	for (new i = 0; i < g_pendingCount; i++) {
 		new pName[32];
 		// Slots recycle across the 0.1s defer: only trust the live name if the
@@ -363,14 +387,18 @@ flush_capture() {
 		else
 			copy(pName, charsmax(pName), "a departed player");
 
-		if (i > 0)
-			pos += formatex(playerList[pos], charsmax(playerList) - pos, ", ");
+		new entryLen = formatex(entry, charsmax(entry), "%s (+%d)", pName, g_pendingPoints[i]);
 
-		pos += formatex(playerList[pos], charsmax(playerList) - pos, "%s (+%d)", pName, g_pendingPoints[i]);
+		if (pos > 0 && headerLen + pos + 2 + entryLen > CHAT_LINE_MAX) {
+			client_print(0, print_chat, "%s%s", header, playerList);
+			pos = 0;
+		}
+		if (pos > 0)
+			pos += formatex(playerList[pos], charsmax(playerList) - pos, ", ");
+		pos += formatex(playerList[pos], charsmax(playerList) - pos, "%s", entry);
 	}
 
-	// Chat output
-	client_print(0, print_chat, "[KTP] %s captured %s: %s", teamStr, cpName, playerList);
+	client_print(0, print_chat, "%s%s", header, playerList);
 
 	// Reset pending state
 	g_pendingCP = -1;
@@ -431,33 +459,23 @@ public ktp_match_aborted(const matchId[], const map[], MatchType:matchType, cons
 // ============================================================
 
 output_match_summary() {
-	// Collect players with captures into a sortable list
-	new pIds[32], pPoints[32], pCaps[32];
-	new count = 0;
+	// Players who left before the end still count.
+	new order[MAX_TRACKED];
+	new count = g_statCount;
 
-	for (new i = 1; i <= 32; i++) {
-		if (g_playerCapCount[i] > 0 && is_user_connected(i)) {
-			pIds[count] = i;
-			pPoints[count] = g_playerCapPoints[i];
-			pCaps[count] = g_playerCapCount[i];
-			count++;
-		}
-	}
+	for (new i = 0; i < count; i++)
+		order[i] = i;
 
 	if (count == 0) {
 		client_print(0, print_chat, "[KTP] === Capture Summary: No captures recorded ===");
 		return;
 	}
 
-	// Sort by points descending (simple bubble sort)
+	// Sort by points descending (simple selection sort)
 	for (new i = 0; i < count - 1; i++) {
 		for (new j = i + 1; j < count; j++) {
-			if (pPoints[j] > pPoints[i]) {
-				// Swap
-				new tmp;
-				tmp = pIds[i]; pIds[i] = pIds[j]; pIds[j] = tmp;
-				tmp = pPoints[i]; pPoints[i] = pPoints[j]; pPoints[j] = tmp;
-				tmp = pCaps[i]; pCaps[i] = pCaps[j]; pCaps[j] = tmp;
+			if (g_statPoints[order[j]] > g_statPoints[order[i]]) {
+				new tmp = order[i]; order[i] = order[j]; order[j] = tmp;
 			}
 		}
 	}
@@ -468,33 +486,25 @@ output_match_summary() {
 	// Print two players per line
 	new line[256];
 	for (new i = 0; i < count; i += 2) {
-		new name1[32];
-		get_user_name(pIds[i], name1, charsmax(name1));
-
+		new a = order[i];
 		if (i + 1 < count) {
-			new name2[32];
-			get_user_name(pIds[i + 1], name2, charsmax(name2));
+			new b = order[i + 1];
 			formatex(line, charsmax(line), "[KTP] %s: %d caps, %d pts | %s: %d caps, %d pts",
-				name1, pCaps[i], pPoints[i],
-				name2, pCaps[i + 1], pPoints[i + 1]);
+				g_statName[a], g_statCaps[a], g_statPoints[a],
+				g_statName[b], g_statCaps[b], g_statPoints[b]);
 		} else {
 			formatex(line, charsmax(line), "[KTP] %s: %d caps, %d pts",
-				name1, pCaps[i], pPoints[i]);
+				g_statName[a], g_statCaps[a], g_statPoints[a]);
 		}
 
 		client_print(0, print_chat, "%s", line);
 	}
 
-	// Log per-player summary
+	// Log per-player summary, with the name, userid and team last seen on a capture
 	for (new i = 0; i < count; i++) {
-		new name[32], authid[35], teamName[16];
-		get_user_name(pIds[i], name, charsmax(name));
-		get_user_authid(pIds[i], authid, charsmax(authid));
-		get_user_team(pIds[i], teamName, charsmax(teamName));
-		new userId = get_user_userid(pIds[i]);
-
+		new k = order[i];
 		log_message("^"%s<%d><%s><%s>^" triggered ^"ktp_cap_summary^" (captures ^"%d^") (cappoints ^"%d^") (matchid ^"%s^")",
-			name, userId, authid, teamName, pCaps[i], pPoints[i], g_matchId);
+			g_statName[k], g_statUserId[k], g_statAuth[k], g_statTeam[k], g_statCaps[k], g_statPoints[k], g_matchId);
 	}
 }
 
@@ -662,10 +672,48 @@ award_capout_recovery(team) {
 // ============================================================
 
 reset_player_stats() {
-	for (new i = 0; i <= 32; i++) {
-		g_playerCapPoints[i] = 0;
-		g_playerCapCount[i] = 0;
+	g_statCount = 0;
+	g_statFullLogged = false;
+}
+
+// A SteamID survives a reconnect and the halftime map change. Shared values
+// (BOT, STEAM_ID_LAN, STEAM_ID_PENDING) would merge players, so those fall
+// back to the userid, which survives the map change but not a reconnect.
+record_capture(const name[], const authid[], const teamName[], userId, points) {
+	new key[40];
+	if (contain(authid, ":") != -1)
+		copy(key, charsmax(key), authid);
+	else
+		formatex(key, charsmax(key), "#%d", userId);
+
+	new slot = -1;
+	for (new i = 0; i < g_statCount; i++) {
+		if (equal(g_statKey[i], key)) {
+			slot = i;
+			break;
+		}
 	}
+
+	if (slot == -1) {
+		if (g_statCount >= MAX_TRACKED) {
+			if (!g_statFullLogged) {
+				log_amx("[KTPScoreTracker] Capture stats full (%d players): later cappers are left out of the summary", MAX_TRACKED);
+				g_statFullLogged = true;
+			}
+			return;
+		}
+		slot = g_statCount++;
+		copy(g_statKey[slot], charsmax(g_statKey[]), key);
+		g_statPoints[slot] = 0;
+		g_statCaps[slot] = 0;
+	}
+
+	copy(g_statName[slot], charsmax(g_statName[]), name);
+	copy(g_statAuth[slot], charsmax(g_statAuth[]), authid);
+	copy(g_statTeam[slot], charsmax(g_statTeam[]), teamName);
+	g_statUserId[slot] = userId;
+	g_statPoints[slot] += points;
+	g_statCaps[slot]++;
 }
 
 // ============================================================
