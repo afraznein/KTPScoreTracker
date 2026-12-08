@@ -37,9 +37,11 @@ Verbose capture-scoring plugin for KTP Day of Defeat servers. Outputs real-time 
 
 ## Enabling it is a two-repo change
 
-KTPHLStatsX's `hlstats.pl` has no handler for this plugin's log families (`ktp_cap_score`,
-`ktp_cap_summary`, `KTP_CP_CAPTURED`, `KTP_CAPOUT_RECOVERY`), so adding it to `plugins.ini` alone emits
-lines nothing consumes. Per-player capture data already reaches `ktp_flag_captures` through the daemon's
+KTPHLStatsX's `hlstats.pl` handles this plugin's log families since `afraznein/KTPHLStatsX`#211: the
+capout recovery lines (awarded and failed) are stored in `ktp_capout_recoveries` (migration 057), and
+`ktp_cap_score`, `ktp_cap_summary` and `KTP_CP_CAPTURED` are read and dropped as duplicates of existing
+tables. Enable the plugin only once that daemon is installed on the data server, or the lines raise the
+daemon's unresolved-action alarm. Per-player capture data already reaches `ktp_flag_captures` through the daemon's
 own capture handler; what this plugin adds by itself is the in-chat notifications and the end-of-match
 summary.
 
